@@ -680,7 +680,7 @@ impl ZaivernApp {
             let mut soon = |d: Duration| {
                 next = Some(next.map_or(d, |n: Duration| n.min(d)));
             };
-            match p.act(&peek, now) {
+            match p.act_with_draft(&peek, now, s.input_draft()) {
                 submit::Act::Done => {
                     if let Some(t) = p.job.tag.clone() {
                         outcomes.push((t, true));

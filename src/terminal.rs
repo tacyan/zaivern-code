@@ -1817,16 +1817,15 @@ impl InputDraft {
                     Esc::Matched(inside) => self.in_paste = inside,
                     Esc::Tail => self.pending = seq,
                     Esc::Dead => {
-                        // Esc や矢印キー。曖昧になるので推定を信用しない
-                        // 方向へ倒す。列の残りは読み飛ばすが、**確実な解放
-                        // の打鍣 (確定・行消去) は潰さない** — そこで
-                        // 打ち切って外の match へ処理を戻す。
-                        self.unsure = true;
-                        while let Some(&c) = chars.peek() {
-                            if c == '\r' || c == '\n' || c == '\u{3}' || c == '\u{15}' {
-                                break;
+                        // 入力済みの行を編集した場合だけ残量推定を止める。
+                        // CSI/SS3 の終端より後は同じバッファでも通常の打鍵。
+                        self.unsure |= self.chars != 0;
+                        if seq.starts_with("\x1b[") || chars.next_if_eq(&'O').is_some() {
+                            while let Some(c) = chars.next_if(|c| (' '..='~').contains(c)) {
+                                if c >= '@' {
+                                    break;
+                                }
                             }
-                            chars.next();
                         }
                     }
                 }
@@ -1863,6 +1862,16 @@ impl InputDraft {
         // 「残っている」が確実に言えないときだけ解放 — 残量ゼロで、
         // 貼り付けの内側でもない (閉じていない paste の途中は占有が残る)。
         self.chars == 0 && !self.in_paste
+    }
+}
+
+#[test]
+fn draft_tracks_text_after_navigation_in_same_write() {
+    for key in ["\x1b[D", "\x1b[1;5D", "\x1bOD"] {
+        let mut draft = InputDraft::seeded("");
+        assert!(draft.feed(key.as_bytes()));
+        assert!(!draft.feed(format!("{key}あ").as_bytes()));
+        assert!(draft.feed(b"\r"));
     }
 }
 

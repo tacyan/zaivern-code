@@ -774,6 +774,15 @@ impl Pending {
     /// **理由が見えていれば沈黙の時計を打ち直す** — ここが「進捗が
     /// 観測できる限り待ちを延ばす」の実体で、[`decide`] は純粋なまま
     /// 保たれる (時計の管理はこちらの仕事)。
+    pub fn act_with_draft(&mut self, peek: &Peek, now: Instant, draft: bool) -> Act {
+        // 本文の後に人が入力したら、確定も再試行もせず操作を人に返す。
+        // Ready の未着手分は due_now で保留し、insert 自身は完了させる。
+        if draft && self.job.submit && self.job.stage != Stage::Ready {
+            return Act::GaveUp;
+        }
+        self.act(peek, now)
+    }
+
     pub fn act(&mut self, peek: &Peek, now: Instant) -> Act {
         if holdup(&self.job, peek).is_some() {
             self.quiet_at = now;
@@ -872,7 +881,7 @@ mod ordering_tests {
             if !due.next().unwrap_or(false) {
                 return true; // 順番待ち (この tick では動かない)
             }
-            match p.act(&peek, t) {
+            match p.act_with_draft(&peek, t, drafts.contains(&p.job.session)) {
                 Act::WriteBody => {
                     log.push(format!("本文:{}", p.job.text));
                     *input = p.job.text.clone();
@@ -902,6 +911,32 @@ mod ordering_tests {
                 Act::Wait(_) => true,
             }
         });
+    }
+
+    #[test]
+    fn 手入力が割り込んだら確定も再送もせず下書きを守る() {
+        for stage in [Stage::Commit, Stage::Verify] {
+            let now = Instant::now();
+            let mut p = Pending::new(Job::user(1, "A"), now);
+            p.advance(stage, now);
+            let mut queue = vec![p, Pending::new(Job::user(1, "C"), now)];
+            let mut drafts = BTreeSet::from([1]);
+            let mut input = String::from("AB");
+            let mut log = Vec::new();
+            step(
+                &mut queue,
+                &[false, false],
+                &mut drafts,
+                &mut input,
+                &mut log,
+                now + COMMIT_DELAY,
+            );
+            assert!(log.is_empty());
+            assert_eq!(input, "AB");
+            assert_eq!(queue.len(), 1);
+            assert_eq!(queue[0].job.text, "C");
+            assert!(drafts.contains(&1));
+        }
     }
 
     /// **「A を確定送信 → A の確定前に B を入力欄へ挿入」で

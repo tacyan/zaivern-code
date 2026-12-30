@@ -138,7 +138,10 @@ impl Histogram {
 
     /// 平均 (マイクロ秒)。標本が無ければ None。
     pub fn mean_us(&self) -> Option<f64> {
-        (self.count > 0).then(|| self.sum_us as f64 / self.count as f64)
+        if self.count == 0 {
+            return None;
+        }
+        Some(self.sum_us as f64 / self.count as f64)
     }
 
     /// 分位点の**上界** (マイクロ秒)。バケット幅ぶんだけ実値より大きくなりうる
@@ -232,7 +235,11 @@ impl FrameStats {
     ///
     /// 経過が 0 以下 / 非数なら None (0 と偽らない)。
     pub fn idle_fps_over(&self, elapsed_s: f64) -> Option<f64> {
-        (elapsed_s > 0.0).then(|| self.idle_frames as f64 / elapsed_s)
+        if elapsed_s > 0.0 {
+            Some(self.idle_frames as f64 / elapsed_s)
+        } else {
+            None
+        }
     }
 
     /// アイドル中に出た再描画要求の総数。
