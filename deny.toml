@@ -24,28 +24,7 @@ all-features = false
 db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"
 yanked = "deny"
-ignore = [
-    # 例外を足すときは必ず「RUSTSEC-xxxx-xxxx: 理由 / いつ外すか」を書く。
-    # 理由の無い ignore は、脆弱性を見ないための穴になる。
-    #
-    # ── quick-xml 0.30.0 / 0.39.4 (どちらも 0.41.0 で修正済み) ────────────
-    # 上げられない: 直接依存ではなく、上流が semver 範囲で固定している。
-    #   0.30.0 ← zbus_xml 4.0.0 ← accesskit_unix (Linux の支援技術 AT-SPI)
-    #   0.39.4 ← wayland-scanner 0.31.10 ← winit (Wayland プロトコル生成)
-    # egui/eframe 0.29 固定 (CLAUDE.md 絶対ルール) なので winit も上げられない。
-    #
-    # 到達性: どちらも **このアプリが外から受け取った XML を食わせる経路が無い**。
-    #   - wayland-scanner は **ビルド時**に crate 同梱の protocol XML を読むだけ。
-    #     実行時のコードパスに quick-xml は入らない。
-    #   - zbus_xml が読むのはローカル session bus の D-Bus introspection。
-    #     そこへ細工した XML を置ける相手は既に同じユーザー権限を持っている。
-    # 影響も CPU / メモリ枯渇の DoS であって、コード実行や情報漏洩ではない。
-    #
-    # 外す条件: eframe/egui を上げる日、または上流が quick-xml を上げた日。
-    # そのとき **この 2 行を消して緑になるかを必ず確かめる** (惰性で残さない)。
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
-]
+ignore = []
 
 [licenses]
 # 本体は Apache-2.0。両立するものだけを許可する。
