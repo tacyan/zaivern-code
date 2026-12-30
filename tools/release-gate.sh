@@ -63,6 +63,10 @@ slow_verify=1; slow_i18n=0; slow_remote=0; slow_gui=0; slow_linux=1; slow_window
 run_verify() {
     if [ "$QUICK" = 1 ]; then
         tools/verify.sh --lint --bin --quick
+    elif [ "${ZAIVERN_GATE_NEXTEST:-0}" = 1 ]; then
+        # CI では実 PTY の分離と時限を .config/nextest.toml に揃える。
+        tools/verify.sh --lint --bin --quick || return $?
+        cargo nextest run --locked --profile ci --no-fail-fast --bin zai
     else
         tools/verify.sh --lint --bin --all
     fi
@@ -81,7 +85,13 @@ run_i18n() {
 run_remote() { tools/remote-check.sh --self-test; }
 run_gui()    { tools/gui-smoke.sh; }
 run_linux()  { tools/linux-test.sh --check; }
-run_windows() { tools/windows-check.sh; }
+run_windows() {
+    if [ "${ZAIVERN_GATE_WINDOWS:-msvc}" = gnu ]; then
+        tools/windows-check.sh --gnu
+    else
+        tools/windows-check.sh
+    fi
+}
 
 # ── 入口 ────────────────────────────────────────────────────────────
 QUICK=0

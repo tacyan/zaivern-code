@@ -1,0 +1,48 @@
+name: Release preflight
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  release-gate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'maintenance/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C debuginfo=0
+      CARGO_BUILD_JOBS: 3
+      CARGO_INCREMENTAL: 0
+      ZAIVERN_GATE_NEXTEST: "1"
+      ZAIVERN_GATE_WINDOWS: gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test-ubuntu-latest
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+        with:
+          tool: nextest
+      - name: Prepare display and cross compiler
+        run: |
+          sh tools/ci-linux-deps.sh --lld
+          sudo apt-get -o Acquire::Retries=3 install -y xvfb xauth gcc-mingw-w64-x86-64
+          docker info
+      - name: Require all six preflight checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          xvfb-run -a tools/release-gate.sh | tee "$RUNNER_TEMP/preflight.log"
+          grep -F '緑 6 / 赤 0 / 未確認 0' "$RUNNER_TEMP/preflight.log"
+      - name: ChatGPT bridge isolated test
+        run: target/debug/zai chatgpt test
