@@ -141,7 +141,11 @@ fn extract(bytes: &[u8]) -> Result<Vec<u8>> {
             .name()
             .map_err(|_| "Invalid ZIP entry name")?
             .into_owned();
-        if name.split('/').any(|part| part == "..")
+        // Validate the original path before the ZIP library normalizes it.
+        // Reject Windows drive prefixes even when installing on Unix.
+        if name.starts_with('/')
+            || name.as_bytes().get(1) == Some(&b':')
+            || name.split('/').any(|part| part == "..")
             || name.contains('\0')
             || entry.enclosed_name().is_none()
             || name.contains('\\')
@@ -277,6 +281,7 @@ mod tests {
             vec!["../tunnel-client"],
             vec!["a/../tunnel-client"],
             vec!["/tunnel-client"],
+            vec!["C:/tunnel-client"],
             vec!["a/tunnel-client", "b/tunnel-client"],
             vec!["a\\tunnel-client"],
         ] {
