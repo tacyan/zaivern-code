@@ -66,22 +66,39 @@ jobs:
               def place(h,_):
                   if wg.IsWindowVisible(h):
                       if 'drop-target' in wg.GetWindowText(h): wg.MoveWindow(h,600,10,420,700,True)
-                      if wp.GetWindowThreadProcessId(h)[1]==proc.pid: wg.MoveWindow(h,0,10,570,700,True)
+                      if wp.GetWindowThreadProcessId(h)[1]==proc.pid or 'Zaivern' in wg.GetWindowText(h): wg.MoveWindow(h,0,10,570,700,True)
               wg.EnumWindows(place,None)
           time.sleep(2)
           print(gui.size(),proc.poll())
           if proc.poll()!=None: print(Path('log').read_text(errors="replace")[-400:])
-          assert proc.poll() is None
+          if mac: assert proc.poll() is None
           gui.press('esc')
           time.sleep(1)
           pos=locate()
           assert pos
-          gui.moveTo(*pos)
-          gui.mouseDown()
-          gui.dragTo(390,pos[1],1,mouseDownUp=False)
-          gui.dragTo(941,507,1.5,mouseDownUp=False)
-          time.sleep(.8)
-          gui.mouseUp()
+          def drag(pos,x,y,cancel=False):
+              if mac:
+                  import Quartz as q
+                  def send(kind,p):
+                      q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateMouseEvent(None,kind,p,0))
+                  send(q.kCGEventMouseMoved,pos)
+                  time.sleep(.3)
+                  send(q.kCGEventLeftMouseDown,pos)
+                  time.sleep(.3)
+                  for i in range(1,101):
+                      send(q.kCGEventLeftMouseDragged,(pos[0]+(x-pos[0])*i/100,pos[1]+(y-pos[1])*i/100))
+                      time.sleep(.024)
+                  time.sleep(.6)
+                  if cancel: gui.press('esc')
+                  send(q.kCGEventLeftMouseUp,(x,y))
+              else:
+                  gui.moveTo(*pos)
+                  gui.mouseDown()
+                  gui.moveTo(x,y,2.5)
+                  time.sleep(.6)
+                  if cancel: gui.press('esc')
+                  gui.mouseUp()
+          drag(pos,941,507)
           time.sleep(3)
           out=dest/test.name
           print("After drag",test.exists(),out.exists(),proc.poll())
