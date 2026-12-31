@@ -23,7 +23,7 @@ jobs:
           curl -fsSL "$url/$file" -o "$file"
           if [[ "$RUNNER_OS" == macOS ]]; then hash="shasum -a 256"; else hash=sha256sum; fi
           curl -fsSL "$url/checksums.txt" | grep -F "  $file" | $hash -c -
-          if [[ "$RUNNER_OS" == macOS ]]; then tar -xzf "$file"; else unzip -q "$file"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then tar -xzf "$file"; else python -m zipfile -e "$file" .; fi
           if [[ "$RUNNER_OS" == macOS ]]; then python3 -m venv env; else python -m venv env; fi
           if [[ "$RUNNER_OS" == macOS ]]; then source env/bin/activate; else source env/Scripts/activate; fi
           python -m pip install -q pillow pyautogui pytesseract; if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install -q pywin32; fi
@@ -42,6 +42,8 @@ jobs:
               for i,s in enumerate(data['text']):
                   if any(v in s.lower() for v in ['drag','qa-src','drop-target','files','explorer','zaivern','workspace','tree','welcome','file','folder','skip','next']):
                       print('UI',s[:22],data['left'][i],data['top'][i])
+                      if 'drag' in s.lower() and data['left'][i]<300:
+                          return data['left'][i]+13,data['top'][i]+5
           src=Path('qa-src').absolute()
           dest=Path('drop-target').absolute()
           src.mkdir()
@@ -69,6 +71,20 @@ jobs:
           time.sleep(2)
           print(gui.size(),proc.poll())
           if proc.poll()!=None: print(Path('log').read_text(errors="replace")[-400:])
-          locate()
           assert proc.poll() is None
+          gui.press('esc')
+          time.sleep(1)
+          pos=locate()
+          assert pos
+          gui.moveTo(*pos)
+          gui.mouseDown()
+          gui.dragTo(390,pos[1],1,mouseDownUp=False)
+          gui.dragTo(941,507,1.5,mouseDownUp=False)
+          time.sleep(.8)
+          gui.mouseUp()
+          time.sleep(3)
+          out=dest/test.name
+          print("After drag",test.exists(),out.exists(),proc.poll())
+          locate()
+          assert out.exists() and out.read_bytes()==b'zaivern QA 124' and not test.exists()
           PY
