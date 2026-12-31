@@ -4,7 +4,16 @@
 
 use core_graphics::{display::CGDisplay, event::KeyCode, event_source::CGEventSourceStateID};
 use objc2_foundation::{NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer};
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    ptr::NonNull,
+    rc::Rc,
+};
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrusted() -> u8;
+}
 
 extern "C" {
     fn CGEventSourceKeyState(state: CGEventSourceStateID, key: u16) -> bool;
@@ -78,20 +87,20 @@ define_class!(
         // Spring-loading can activate Finder before mouse-up. Only in that
         // case relay Escape to this application's own AppKit tracking loop.
         #[unsafe(method(checkDragEscape:))]
-        fn check_escape(&self, timer: &NSTimer) {
+        fn check_escape(&self, _timer: &NSTimer) {
             let app = NSApp(self.mtm());
             if NSEvent::pressedMouseButtons() & 1 == 0 {
-                timer.invalidate();
+                self.stop_tracking();
                 return;
             }
             if app.isActive() {
                 return;
             }
             // SAFETY: Quartz takes only the session selector and a virtual key.
-            if !unsafe { CGEventSourceKeyState(CGEventSourceStateID::CombinedSessionState, KeyCode::ESCAPE) } {
+            if !self.ivars().escape_seen.get() && !unsafe { CGEventSourceKeyState(CGEventSourceStateID::CombinedSessionState, KeyCode::ESCAPE) } {
                 return;
             }
-            timer.invalidate();
+            self.stop_tracking();
             let esc = NSString::from_str("\u{1b}");
             let timestamp = NSProcessInfo::processInfo().systemUptime();
             let make = |kind| {
@@ -129,9 +138,7 @@ define_class!(
             ended_at_point: NSPoint,
             operation: objc2_app_kit::NSDragOperation,
         ) {
-            if let Some(timer) = self.ivars().escape_timer.take() {
-                timer.invalidate();
-            }
+            self.stop_tracking();
             let callback = &self.ivars().on_drop_callback;
 
             let mouse_location = CursorPosition {
@@ -156,9 +163,42 @@ struct DragRsSourceIvars {
     drag_mode: DragMode,
     window_number: isize,
     escape_timer: RefCell<Option<Retained<NSTimer>>>,
+    escape_seen: Rc<Cell<bool>>,
+    monitor: RefCell<Option<Retained<objc2::runtime::AnyObject>>>,
 }
 
 impl DragRsSource {
+    fn stop_tracking(&self) {
+        if let Some(timer) = self.ivars().escape_timer.take() {
+            timer.invalidate();
+        }
+        if let Some(token) = self.ivars().monitor.take() {
+            // SAFETY: the token is removed exactly once, on the main thread.
+            unsafe { NSEvent::removeMonitor(&token) };
+        }
+    }
+
+    // An instantaneous key press can fall entirely between timer ticks.
+    // Only use AppKit's passive monitor when accessibility is already granted.
+    // Never request access. The callback retains only a per-drag Escape bit.
+    fn watch_short_escape(&self) {
+        if unsafe { AXIsProcessTrusted() } == 0 {
+            return;
+        }
+        let seen = self.ivars().escape_seen.clone();
+        let handler = block2::RcBlock::new(move |event: NonNull<NSEvent>| {
+            // SAFETY: AppKit delivers a live key-down event on the main thread.
+            if unsafe { event.as_ref().keyCode() } == KeyCode::ESCAPE {
+                seen.set(true);
+            }
+        });
+        let token = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(
+            objc2_app_kit::NSEventMask::KeyDown,
+            &handler,
+        );
+        self.ivars().monitor.replace(token);
+    }
+
     pub fn new<F: Fn(DragResult, CursorPosition) + Send + 'static>(
         on_drop_callback: F,
         options: &Options,
@@ -173,6 +213,8 @@ impl DragRsSource {
             drag_mode: options.mode,
             window_number,
             escape_timer: RefCell::new(None),
+            escape_seen: Rc::new(Cell::new(false)),
+            monitor: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -306,6 +348,7 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
             );
             NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
             source.ivars().escape_timer.replace(Some(timer));
+            source.watch_short_escape();
 
             let _ = content_view.beginDraggingSessionWithItems_event_source(
                 &dragging_items,
