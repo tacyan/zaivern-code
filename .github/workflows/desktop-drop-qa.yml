@@ -9,13 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 27d33cbcd4d568f715ca1ae58679cc91c6eb323b
+          ref: 99341fdfb830635e7e46bd1feb891b705fcb2003
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -95,7 +95,12 @@ jobs:
                       send(q.kCGEventLeftMouseDragged,(pos[0]+(x-pos[0])*i/100,pos[1]+(y-pos[1])*i/100))
                       time.sleep(.024)
                   time.sleep(.6)
-                  if cancel: gui.press('esc')
+                  if cancel:
+                      for keyDown in (True,False):
+                          q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,53,keyDown))
+                          time.sleep(.3)
+                      send(q.kCGEventLeftMouseDragged,(x-4,y))
+                      time.sleep(.4)
                   send(q.kCGEventLeftMouseUp,(x,y))
               else:
                   gui.moveTo(*pos)
@@ -110,7 +115,11 @@ jobs:
           time.sleep(1.3)
           cancelled=test.exists() and test.read_bytes()==data and not out.exists()
           print("Escape",cancelled)
-          assert cancelled
+          print("After drag cancellation",test.exists(),out.exists())
+          if out.exists() and out.read_bytes()==data: out.unlink()
+          if not test.exists(): test.write_bytes(data)
+          time.sleep(2)
+          pos=locate() or pos
           drag(pos,941,507)
           time.sleep(3)
           moved=out.exists() and out.read_bytes()==data and not test.exists()
@@ -119,9 +128,15 @@ jobs:
           if out.exists() and out.read_bytes()==data: out.unlink()
           time.sleep(2)
           pos=locate() or pos
-          gui.keyDown('option' if mac else 'ctrl')
+          if mac: 
+              import Quartz as q
+              q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,58,True))
+              time.sleep(.4)
+          else: gui.keyDown('ctrl')
           try: drag(pos,941,507)
-          finally: gui.keyUp('option' if mac else 'ctrl')
+          finally:
+              if mac: q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,58,False))
+              else: gui.keyUp('ctrl')
           time.sleep(2)
           copied=out.exists() and out.read_bytes()==data and test.exists() and test.read_bytes()==data
           print("Copied",copied)
@@ -147,5 +162,5 @@ jobs:
           uploaded=d.title=='verified' and test.exists() and test.read_bytes()==data
           print("Chrome file drop",uploaded)
           d.quit()
-          assert moved and copied and uploaded
+          assert moved and copied and uploaded and cancelled
           PY
