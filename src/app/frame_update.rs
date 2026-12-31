@@ -1,6 +1,11 @@
 use super::*;
 
 impl eframe::App for ZaivernApp {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.tree.finish_desktop_drag(ctx, input);
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // フレーム内の panic をアプリごと道連れにしない。winit/eframe は
         // update 中の panic を捕まえるとイベントループごと終了するため、
@@ -19,7 +24,13 @@ impl eframe::App for ZaivernApp {
                                         // (無効時はここも [`perf::frame_end`] も即 return する)。
         let perf_frame = crate::perf::frame_start();
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            self.tree.update_desktop_pointer(ctx, frame);
             self.update_impl(ctx, frame);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            if let Err(message) = self.tree.desktop_drag(ctx, frame) {
+                self.toast_warn(message);
+            }
         }));
         crate::perf::frame_end(perf_frame);
         let now_ms = self.frame_guard.now_ms();
@@ -663,10 +674,8 @@ impl ZaivernApp {
                         .inner_margin(egui::Margin::symmetric(14.0, 8.0))
                         .show(ui, |ui| {
                             ui.label(
-                                RichText::new(tr(
-                                    "ターミナルへドロップ = @パスを入力欄へ挿入 ・ それ以外 = エディタで開く (フォルダは追加)",
-                                ))
-                                .color(self.theme.text),
+                                RichText::new(tr("frame_update.drop_target_hint"))
+                                    .color(self.theme.text),
                             );
                         });
                 });

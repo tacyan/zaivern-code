@@ -1,3 +1,5 @@
+mod desktop_drag;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -317,6 +319,7 @@ struct Row {
 }
 
 pub struct FileTree {
+    desktop_pointer: Option<egui::Pos2>,
     /// ワークスペースのルート一覧(常に 1 件以上)。`roots[0]` が primary。
     pub roots: Vec<PathBuf>,
     cache: HashMap<PathBuf, Vec<Entry>>,
@@ -391,6 +394,7 @@ impl FileTree {
     pub fn new(roots: Vec<PathBuf>, show_hidden: bool) -> Self {
         Self {
             roots,
+            desktop_pointer: None,
             cache: HashMap::new(),
             mtimes: HashMap::new(),
             show_hidden,
@@ -1053,6 +1057,10 @@ impl FileTree {
         }
         // ドラッグ中のゴースト (何を・移動かコピーか)。前景レイヤに 1 枚だけ。
         self.drag_ghost(&ctx, theme);
+        if self.roots.len() == 1 {
+            let root = self.roots[0].clone();
+            self.import_drop(ui, ui.clip_rect(), &root, actions);
+        }
 
         // スクロール要求はこのフレームで消化(行が見つからなくても持ち越さない)
         self.scroll_to = None;
@@ -1560,6 +1568,8 @@ impl FileTree {
         theme: &Theme,
         actions: &mut TreeActions,
     ) {
+        let row = egui::Rect::from_x_y_ranges(ui.clip_rect().x_range(), resp.rect.y_range());
+        self.import_drop(ui, row, dest_dir, actions);
         let Some(src) = resp.dnd_hover_payload::<PathBuf>() else {
             return;
         };
@@ -1912,6 +1922,8 @@ impl FileTree {
                     hr.body(|ui| self.dir_ui(ui, &e.path, theme, gitinfo, actions, depth + 1));
                 // ツリー内 D&D: フォルダは掴む側にも落とす側にもなる
                 let resp = header.inner.interact(egui::Sense::click_and_drag());
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                let resp = resp.on_hover_text(tr("tree.external_drag_hint"));
                 resp.dnd_set_drag_payload(e.path.clone());
                 self.drop_target(ui, &resp, &e.path, theme, actions);
                 if resp.clicked() {
@@ -1979,6 +1991,8 @@ impl FileTree {
                 // エージェントのターミナルへドラッグ&ドロップでパスを渡せる
                 // (クリック=開く はそのまま。ドラッグとクリックは egui が排他にする)
                 let resp = resp.interact(egui::Sense::click_and_drag());
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                let resp = resp.on_hover_text(tr("tree.external_drag_hint"));
                 resp.dnd_set_drag_payload(e.path.clone());
                 // ファイル行へ落としたら「その隣」= 親フォルダへ入れる (VS Code と同じ)
                 self.drop_target(ui, &resp, dir, theme, actions);

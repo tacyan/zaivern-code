@@ -1017,15 +1017,11 @@ pub fn is_error_line(normalized: &str, cfg: &SupervisorConfig) -> bool {
         .error_patterns
         .iter()
         .any(|p| masked.starts_with(p.as_str()));
-    if !starts_with_error
-        && cfg
+    starts_with_error
+        || !cfg
             .error_exclude_patterns
             .iter()
             .any(|p| masked.contains(p.as_str()))
-    {
-        return false;
-    }
-    true
 }
 
 /// 画面 1 枚を解析する。純関数。

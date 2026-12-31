@@ -137,8 +137,20 @@ fn extract(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut total = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| "Invalid ZIP entry")?;
-        let name = entry.name().to_string();
-        if entry.enclosed_name().is_none() || name.contains('\\') || !names.insert(name.clone()) {
+        let name = entry
+            .name()
+            .map_err(|_| "Invalid ZIP entry name")?
+            .into_owned();
+        // Validate the original path before the ZIP library normalizes it.
+        // Reject Windows drive prefixes even when installing on Unix.
+        if name.starts_with('/')
+            || name.as_bytes().get(1) == Some(&b':')
+            || name.split('/').any(|part| part == "..")
+            || name.contains('\0')
+            || entry.enclosed_name().is_none()
+            || name.contains('\\')
+            || !names.insert(name.clone())
+        {
             return Err("Unsafe ZIP path or duplicate entry".into());
         }
         if let Some(mode) = entry.unix_mode() {
@@ -267,7 +279,9 @@ mod tests {
         use zip::write::SimpleFileOptions;
         for names in [
             vec!["../tunnel-client"],
+            vec!["a/../tunnel-client"],
             vec!["/tunnel-client"],
+            vec!["C:/tunnel-client"],
             vec!["a/tunnel-client", "b/tunnel-client"],
             vec!["a\\tunnel-client"],
         ] {

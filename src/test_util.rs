@@ -456,20 +456,37 @@ pub fn zai_gate_at(bin: &Path, src_root: &Path, want_ver: &str) -> ZaiVerdict {
     verdict
 }
 
-/// テストバイナリの隣に居る**本物の `zai`**。使えないなら理由を出して `None`。
-///
-/// 単体テストに `CARGO_BIN_EXE_*` は無い (統合テストだけの仕組み) ので、
-/// `target/<profile>/deps/<test>-<hash>` の 2 つ上から拾う。
-///
-/// **黙って赤にしない・黙って緑にしない。** 使えないときは `[skip]` 行を
-/// stderr へ出し、直し方 (`cargo build --bin zai`) まで書く。
-/// `purpose` は「何の試験を飛ばしたか」を書くための短い名前。
+/// Cargo の既知のテスト配置だけを受け入れ、PATH や親の別ビルドは探さない。
+pub fn zai_for_test_exe(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let profile = if dir.ends_with("deps") {
+        dir.parent()?
+    } else if dir.ends_with("out") && dir.parent()?.parent()?.ends_with("build/zaivern-code") {
+        dir.parent()?.parent()?.parent()?.parent()?
+    } else {
+        return None;
+    };
+    Some(profile.join(format!("zai{}", std::env::consts::EXE_SUFFIX)))
+}
+
+#[test]
+fn resolves_only_known_cargo_test_layouts() {
+    for relative in ["deps/zai-hash", "build/zaivern-code/hash/out/zai-hash"] {
+        let profile = Path::new("target/triple/debug");
+        assert_eq!(
+            zai_for_test_exe(&profile.join(relative)),
+            Some(profile.join(format!("zai{}", std::env::consts::EXE_SUFFIX)))
+        );
+    }
+    assert_eq!(
+        zai_for_test_exe(Path::new("target/debug/build/other/hash/out/zai-hash")),
+        None
+    );
+}
+
+/// テストバイナリの隣に居る本物の zai。利用できない場合は理由を表示する。
 pub fn real_zai(purpose: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let bin = exe
-        .parent()?
-        .parent()?
-        .join(if cfg!(windows) { "zai.exe" } else { "zai" });
+    let bin = zai_for_test_exe(&std::env::current_exe().ok()?)?;
     // ソースツリーは cargo が渡す manifest から導く (直書きしない)。
     let src_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let verdict = zai_gate_at(&bin, &src_root, env!("CARGO_PKG_VERSION"));
