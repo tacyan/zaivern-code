@@ -25,13 +25,8 @@ impl Drop for Server {
 #[ignore = "requires Docker and an explicitly built tools/mcp-fixture.Dockerfile image"]
 fn real_stdio_container_agent_edit_test_diff_and_cancel() {
     let image = std::env::var("ZAIVERN_MCP_TEST_IMAGE").expect("set immutable fixture image ID");
-    let bin = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("zai");
+    let bin = crate::test_util::zai_for_test_exe(&std::env::current_exe().unwrap())
+        .expect("unknown Cargo test executable layout");
     assert_eq!(
         crate::test_util::zai_gate_at(
             &bin,

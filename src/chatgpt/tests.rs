@@ -267,13 +267,8 @@ fn shutdown_requires_matching_mcp_cleanup_receipt() {
 #[ignore = "requires explicitly built zai binary; no Docker or API key"]
 fn real_mcp_reexec_strips_key_before_any_startup_child() {
     let temp = Temp::new();
-    let bin = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("zai");
+    let bin = crate::test_util::zai_for_test_exe(&std::env::current_exe().unwrap())
+        .expect("unknown Cargo test executable layout");
     assert_eq!(
         crate::test_util::zai_gate_at(
             &bin,
@@ -337,13 +332,8 @@ fn official_client_managed_lifecycle_and_cleanup() {
     let temp = Temp::new();
     let root = temp.0.join("bridge ' 日本語");
     private::directory(&root).unwrap();
-    let bin = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("zai");
+    let bin = crate::test_util::zai_for_test_exe(&std::env::current_exe().unwrap())
+        .expect("unknown Cargo test executable layout");
     assert_eq!(
         crate::test_util::zai_gate_at(
             &bin,
