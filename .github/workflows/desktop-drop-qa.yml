@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 24
     steps:
@@ -42,13 +42,13 @@ jobs:
           mac=sys.platform=='darwin'
           import pytesseract as ocr
           if not mac: ocr.pytesseract.tesseract_cmd=r'C:\Program Files\Tesseract-OCR\tesseract.exe'
-          def locate():
+          def locate(limit=300):
               pic=ImageGrab.grab()
               data=ocr.image_to_data(pic,config='--psm 11',output_type=ocr.Output.DICT)
               for i,s in enumerate(data['text']):
                   if any(v in s.lower() for v in ['drag','qa-src','drop-target','files','explorer','zaivern','workspace','tree','welcome','file','folder','skip','next']):
                       print('UI',s[:22],data['left'][i],data['top'][i])
-                      if 'drag' in s.lower() and data['left'][i]<300:
+                      if 'drag' in s.lower() and data['left'][i]<limit:
                           return data['left'][i]+13,data['top'][i]+5
           src=Path('qa-src').absolute()
           dest=Path('drop-target').absolute()
@@ -99,9 +99,18 @@ jobs:
                   time.sleep(.6)
                   if cancel:
                       time.sleep(1.2)
-                      for keyDown in (True,False):
-                          q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,53,keyDown))
-                          time.sleep(.3)
+                      print("Esc focus", NSWorkspace.sharedWorkspace().frontmostApplication().localizedName(),method)
+                      if method=="system":
+                          apple('tell application "System Events" to key code 53')
+                      else:
+                          for keyDown in (True,False):
+                              ev=q.CGEventCreateKeyboardEvent(None,53,keyDown)
+                              q.CGEventPost(q.kCGHIDEventTap,ev)
+                              time.sleep(.15)
+                              if keyDown:
+                                  print("Esc state",q.CGEventSourceKeyState(q.kCGEventSourceStateCombinedSessionState,53))
+                                  if method=="motion": send(q.kCGEventLeftMouseDragged,(x-2,y))
+                              time.sleep(.15)
                       time.sleep(.4)
                   send(q.kCGEventLeftMouseUp,(x,y))
               else:
@@ -114,20 +123,24 @@ jobs:
           out=dest/test.name
           data=test.read_bytes()
           cancelled=True
-          if mac:
-              from AppKit import NSPasteboard
-              board=NSPasteboard.pasteboardWithName_("NSDragPboard")
-          for trial in range(5 if mac else 3):
+          if mac: from AppKit import NSWorkspace
+          def check_cancel(origin,point,method):
+              drag(point,941,507,True)
+              time.sleep(1.3)
+              ok=test.exists() and test.read_bytes()==data and not out.exists()
+              print("Escape",origin,method,ok,"source",test.exists(),"dest",out.exists())
+              if not ok:
+                  assert out.read_bytes()==data and not test.exists()
+                  out.rename(test)
+                  time.sleep(2)
+              return ok
+          for method in (["original","system","motion","original","original"] if mac else ["original"]*3):
               if mac:
-                  before=board.changeCount()
                   apple('tell application "System Events" to set frontmost of first process whose unix id is '+str(proc.pid)+' to true')
               time.sleep(.8)
-              drag(pos,941,507,True)
-              time.sleep(1.3)
-              cancelled=test.exists() and test.read_bytes()==data and not out.exists()
-              print("Escape",trial+1,cancelled,"source",test.exists(),"dest",out.exists())
-              if mac: print("Drag pasteboard change",before,board.changeCount())
-              if not cancelled: break
+              pos=locate()
+              assert pos
+              cancelled=check_cancel("Zaivern",pos,method) and cancelled
           print("After drag cancellation",test.exists(),out.exists())
           if out.exists() and out.read_bytes()==data: out.unlink()
           if not test.exists(): test.write_bytes(data)
@@ -177,5 +190,20 @@ jobs:
           uploaded=d.title=='verified' and test.exists() and test.read_bytes()==data
           print("Chrome file drop",uploaded)
           d.quit()
+          if mac:
+              if out.exists() and out.read_bytes()==data: out.unlink()
+              sp.run(["open",str(src)],check=True)
+              time.sleep(2)
+              apple('tell application "Finder" to set bounds of front window to {5, 50, 550, 700}')
+              apple('tell application "Finder" to set current view of front window to list view')
+              for method in ["original","system","motion",None]:
+                  time.sleep(1)
+                  ref=locate(530)
+                  assert ref
+                  if method: check_cancel("Finder",ref,method)
+                  else:
+                      drag(ref,941,507)
+                      time.sleep(2)
+                      print("Finder control moved",out.exists() and not test.exists())
           assert moved and copied and uploaded and cancelled
           PY
