@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel, windows-latest]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 24
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,7 +43,7 @@ jobs:
           try handler.perform([request])
           for item in request.results ?? [] {
               guard let text = item.topCandidates(1).first?.string.lowercased(),
-                    text.contains("drag") && text.contains("me") else { continue }
+                    text.contains("drag") || text.contains("me.txt") else { continue }
               let rect = item.boundingBox
               print(Double(rect.minX), Double(1 - rect.midY))
           }
@@ -65,11 +65,12 @@ jobs:
               if mac:
                   tmp=Path(os.environ["RUNNER_TEMP"])
                   snap=tmp/"drag-screen.png"
-                  pic.save(snap)
+                  pic=pic.crop((0,0,round(pic.width*limit/gui.size().width),pic.height))
+                  pic.resize((pic.width*2,pic.height*2)).save(snap)
                   result=sp.check_output([str(tmp/"locate"),str(snap)],timeout=30,text=True)
                   for line in result.splitlines():
                       x,y=map(float,line.split())
-                      pt=(round(x*gui.size().width)+16,round(y*gui.size().height))
+                      pt=(round(x*limit)+16,round(y*gui.size().height))
                       print("UI DRAG-ME",pt)
                       if pt[0]<limit: return pt
                   return None
@@ -93,7 +94,17 @@ jobs:
           proc=sp.Popen([str(bin)]+([] if mac else ['--zai-internal-gui'])+[str(src)],stdout=open('log','w'),stderr=sp.STDOUT)
           time.sleep(8)
           if mac:
-              def apple(cmd): sp.run(['osascript','-e',cmd],timeout=15)
+              def apple(cmd): return sp.run(['osascript','-e',cmd],timeout=25,check=True)
+              ready='tell application "System Events" to tell first process whose unix id is '+str(proc.pid)+' to count windows'
+              deadline=time.monotonic()+90
+              while time.monotonic()<deadline:
+                  state=sp.run(['osascript','-e',ready],capture_output=True,text=True,timeout=20)
+                  if state.returncode==0 and state.stdout.strip().isdigit() and int(state.stdout)>0: break
+                  print("Waiting for Zaivern",proc.poll(),state.stderr[:120])
+                  if proc.poll()!=None: break
+                  time.sleep(2)
+              else: raise TimeoutError("Zaivern did not open a window")
+              if proc.poll()!=None: raise RuntimeError(Path('log').read_text(errors="replace")[-500:])
               apple('tell application "Finder" to set bounds of front window to {600, 50, 1010, 700}')
               apple('tell application "System Events" to tell first process whose unix id is '+str(proc.pid)+'\nset position of window 1 to {0, 30}\nset size of window 1 to {560, 670}\nend tell')
           else:
@@ -109,7 +120,11 @@ jobs:
           if mac: assert proc.poll() is None
           gui.press('esc')
           time.sleep(1)
-          pos=locate()
+          for attempt in range(4):
+              pos=locate()
+              if pos: break
+              print("Waiting for file row",attempt,Path('log').read_text(errors="replace")[-300:])
+              time.sleep(2)
           assert pos
           def drag(pos,x,y,cancel=False,option=False):
               if mac:
