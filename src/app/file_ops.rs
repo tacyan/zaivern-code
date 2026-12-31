@@ -576,7 +576,12 @@ impl ZaivernApp {
                 if q.idx >= q.items.len() {
                     break;
                 }
-                let item = q.items[q.idx].clone();
+                // An earlier item in this batch may have created the same destination.
+                let next = &mut q.items[q.idx];
+                if next.clash.is_none() {
+                    next.clash = file_tree::clash_at(&next.src, &next.dest);
+                }
+                let item = next.clone();
                 // 判定は純粋関数へ寄せる (テストで固定してある唯一の実装)
                 let answer = file_tree::queue_answer(item.clash, q.answer.take(), q.apply_all);
                 (item, answer)
@@ -656,6 +661,13 @@ impl ZaivernApp {
                 self.toast_warn(msg);
                 return;
             }
+        }
+        // Never truncate the source through a destination symlink.
+        if item.kind == file_tree::Transfer::Copy && file_tree::same_entry(&item.src, &item.dest) {
+            if let Some(q) = self.pending_transfer.as_mut() {
+                q.skipped += 1;
+            }
+            return;
         }
         if item.clash.is_some() {
             if let Err(e) = self.replace_dest(&item.dest) {

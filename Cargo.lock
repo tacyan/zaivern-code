@@ -1120,9 +1120,8 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 [[package]]
 name = "drag"
 version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "176aaa864e82d1c62fddfc4059ea7bbfd8023d4296c7b39984d8154007c1ad1a"
 dependencies = [
+ "block2 0.6.2",
  "core-graphics 0.24.0",
  "dunce",
  "gtk",
@@ -5584,9 +5583,11 @@ dependencies = [
  "toml 0.8.23",
  "two-face",
  "ureq",
+ "url",
  "vt100",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
  "zeroize",
  "zip",
 ]
