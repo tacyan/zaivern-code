@@ -45,4 +45,9 @@ jobs:
           xvfb-run -a tools/release-gate.sh | tee "$RUNNER_TEMP/preflight.log"
           grep -F '緑 6 / 赤 0 / 未確認 0' "$RUNNER_TEMP/preflight.log"
       - name: ChatGPT bridge isolated test
-        run: target/debug/zai chatgpt test
+        run: |
+          # Cargo hard-links its output. Test the installed executable with
+          # the same single-link safety check used in production.
+          bin_dir="$(mktemp -d "$RUNNER_TEMP/zai.XXXXXXXX")"
+          install -m 700 target/debug/zai "$bin_dir/zai"
+          "$bin_dir/zai" chatgpt test
