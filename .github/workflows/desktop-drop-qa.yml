@@ -21,12 +21,13 @@ jobs:
           file=zai-v0.24.10-$arch
           url=https://github.com/tacyan/zaivern-code/releases/download/v0.24.10
           curl -fsSL "$url/$file" -o "$file"
-          curl -fsSL "$url/checksums.txt" | grep -F "  $file" | shasum -a 256 -c -
+          if [[ "$RUNNER_OS" == macOS ]]; then hash="shasum -a 256"; else hash=sha256sum; fi
+          curl -fsSL "$url/checksums.txt" | grep -F "  $file" | $hash -c -
           if [[ "$RUNNER_OS" == macOS ]]; then tar -xzf "$file"; else unzip -q "$file"; fi
-          python3 -m venv env
+          if [[ "$RUNNER_OS" == macOS ]]; then python3 -m venv env; else python -m venv env; fi
           if [[ "$RUNNER_OS" == macOS ]]; then source env/bin/activate; else source env/Scripts/activate; fi
-          python -m pip install -q pillow pyautogui pytesseract
-          if [[ "$RUNNER_OS" == macOS ]]; then which tesseract || brew install tesseract; else choco install tesseract -y --no-progress; fi
+          python -m pip install -q pillow pyautogui pytesseract; if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install -q pywin32; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then export HOMEBREW_NO_AUTO_UPDATE=1; which tesseract || brew install tesseract; else choco install tesseract -y --no-progress; fi
           python -u - <<'PY'
           import sys,os,time,subprocess as sp
           from pathlib import Path
@@ -54,7 +55,20 @@ jobs:
           time.sleep(3)
           proc=sp.Popen([str(bin),str(src)],stdout=open('log','w'),stderr=sp.STDOUT)
           time.sleep(8)
+          if mac:
+              def apple(cmd): sp.run(['osascript','-e',cmd],timeout=15)
+              apple('tell application "Finder" to set bounds of front window to {600, 50, 1010, 700}')
+              apple('tell application "System Events" to tell first process whose unix id is '+str(proc.pid)+'\nset position of window 1 to {0, 30}\nset size of window 1 to {560, 670}\nend tell')
+          else:
+              import win32gui as wg,win32process as wp
+              def place(h,_):
+                  if wg.IsWindowVisible(h):
+                      if 'drop-target' in wg.GetWindowText(h): wg.MoveWindow(h,600,10,420,700,True)
+                      if wp.GetWindowThreadProcessId(h)[1]==proc.pid: wg.MoveWindow(h,0,10,570,700,True)
+              wg.EnumWindows(place,None)
+          time.sleep(2)
           print(gui.size(),proc.poll())
+          if proc.poll()!=None: print(Path('log').read_text(errors="replace")[-400:])
           locate()
           assert proc.poll() is None
           PY
