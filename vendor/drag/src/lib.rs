@@ -158,7 +158,11 @@ impl From<DragMode> for objc2_app_kit::NSDragOperation {
     fn from(value: DragMode) -> Self {
         match value {
             DragMode::Copy => objc2_app_kit::NSDragOperation::Copy,
-            DragMode::CopyOrMove => objc2_app_kit::NSDragOperation::Copy | objc2_app_kit::NSDragOperation::Move | objc2_app_kit::NSDragOperation::Generic,
+            DragMode::CopyOrMove => {
+                objc2_app_kit::NSDragOperation::Copy
+                    | objc2_app_kit::NSDragOperation::Move
+                    | objc2_app_kit::NSDragOperation::Generic
+            }
             DragMode::Move => objc2_app_kit::NSDragOperation::Move,
         }
     }
