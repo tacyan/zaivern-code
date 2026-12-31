@@ -11,22 +11,28 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 7
+    timeout-minutes: 24
     steps:
-      - name: Exercise published desktop app
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 27d33cbcd4d568f715ca1ae58679cc91c6eb323b
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: test-${{ matrix.os }}
+          save-if: false
+      - uses: ssciwr/setup-mesa-dist-win@2dfeaebfa514f74c2b8cd8d27108c31486d33e72
+        if: runner.os == 'Windows'
+      - name: Build and exercise native drag
         shell: bash
+        env:
+          RUSTFLAGS: -C debuginfo=0
         run: |
           set -eu
-          if [[ "$RUNNER_OS" == macOS ]]; then arch=macos-arm64.tar.gz; else arch=windows-x86_64.zip; fi
-          file=zai-v0.24.10-$arch
-          url=https://github.com/tacyan/zaivern-code/releases/download/v0.24.10
-          curl -fsSL "$url/$file" -o "$file"
-          if [[ "$RUNNER_OS" == macOS ]]; then hash="shasum -a 256"; else hash=sha256sum; fi
-          curl -fsSL "$url/checksums.txt" | grep -F "  $file" | $hash -c -
-          if [[ "$RUNNER_OS" == macOS ]]; then tar -xzf "$file"; else python -m zipfile -e "$file" .; fi
+          cargo build --locked --bin zai --quiet
           if [[ "$RUNNER_OS" == macOS ]]; then python3 -m venv env; else python -m venv env; fi
           if [[ "$RUNNER_OS" == macOS ]]; then source env/bin/activate; else source env/Scripts/activate; fi
-          python -m pip install -q pillow pyautogui pytesseract; if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install -q pywin32; fi
+          python -m pip install -q selenium pillow pyautogui pytesseract; if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install -q pywin32; fi
           if [[ "$RUNNER_OS" == macOS ]]; then export HOMEBREW_NO_AUTO_UPDATE=1; which tesseract || brew install tesseract; else choco install tesseract -y --no-progress; fi
           python -u - <<'PY'
           import sys,os,time,subprocess as sp
@@ -52,10 +58,10 @@ jobs:
           test.write_bytes(b'zaivern QA 124')
           os.environ['ZAIVERN_HOME']=str(Path('qa-home').absolute())
           Path('qa-home').mkdir()
-          bin=next(Path.cwd().glob('zai-v*/zai' if mac else 'zai-v*/zai.exe'))
+          bin=Path('target/debug/'+('zai' if mac else 'zai.exe')).absolute()
           sp.Popen(['open' if mac else 'explorer.exe',str(dest)])
           time.sleep(3)
-          proc=sp.Popen([str(bin),str(src)],stdout=open('log','w'),stderr=sp.STDOUT)
+          proc=sp.Popen([str(bin)]+([] if mac else ['--zai-internal-gui'])+[str(src)],stdout=open('log','w'),stderr=sp.STDOUT)
           time.sleep(8)
           if mac:
               def apple(cmd): sp.run(['osascript','-e',cmd],timeout=15)
@@ -66,7 +72,7 @@ jobs:
               def place(h,_):
                   if wg.IsWindowVisible(h):
                       if 'drop-target' in wg.GetWindowText(h): wg.MoveWindow(h,600,10,420,700,True)
-                      if wp.GetWindowThreadProcessId(h)[1]==proc.pid or 'Zaivern' in wg.GetWindowText(h): wg.MoveWindow(h,0,10,570,700,True)
+                      if wp.GetWindowThreadProcessId(h)[1]==proc.pid or 'Zaivern' in wg.GetWindowText(h): wg.ShowWindow(h,9); wg.MoveWindow(h,0,10,860,700,True); print("Zaivern rect",wg.GetWindowRect(h))
               wg.EnumWindows(place,None)
           time.sleep(2)
           print(gui.size(),proc.poll())
@@ -98,10 +104,48 @@ jobs:
                   time.sleep(.6)
                   if cancel: gui.press('esc')
                   gui.mouseUp()
+          out=dest/test.name
+          data=test.read_bytes()
+          drag(pos,941,507,True)
+          time.sleep(1.3)
+          cancelled=test.exists() and test.read_bytes()==data and not out.exists()
+          print("Escape",cancelled)
+          assert cancelled
           drag(pos,941,507)
           time.sleep(3)
-          out=dest/test.name
-          print("After drag",test.exists(),out.exists(),proc.poll())
-          locate()
-          assert out.exists() and out.read_bytes()==b'zaivern QA 124' and not test.exists()
+          moved=out.exists() and out.read_bytes()==data and not test.exists()
+          print("Moved",moved,"source",test.exists(),"destination",out.exists())
+          if not test.exists(): test.write_bytes(data)
+          if out.exists() and out.read_bytes()==data: out.unlink()
+          time.sleep(2)
+          pos=locate() or pos
+          gui.keyDown('option' if mac else 'ctrl')
+          try: drag(pos,941,507)
+          finally: gui.keyUp('option' if mac else 'ctrl')
+          time.sleep(2)
+          copied=out.exists() and out.read_bytes()==data and test.exists() and test.read_bytes()==data
+          print("Copied",copied)
+          if not test.exists(): test.write_bytes(data)
+          time.sleep(2)
+          from selenium import webdriver
+          opt=webdriver.ChromeOptions()
+          opt.add_argument('--no-first-run')
+          opt.add_argument('--disable-background-networking')
+          d=webdriver.Chrome(options=opt)
+          d.set_window_rect(540,80,470,580)
+          page=Path('target-test.html').absolute()
+          page.write_text("""<body style="background:#fafafa;height:100vh">Local drop test
+          <script>
+          window.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='copy'}
+          window.ondrop=async e=>{e.preventDefault();let f=e.dataTransfer.files[0];if(f&&f.name==='DRAG-ME.txt'&&await f.text()==='zaivern QA 124')document.title='verified'}
+          </script>""")
+          d.get(page.as_uri())
+          time.sleep(2)
+          pos=locate() or pos
+          drag(pos,941,495)
+          time.sleep(2)
+          uploaded=d.title=='verified' and test.exists() and test.read_bytes()==data
+          print("Chrome file drop",uploaded)
+          d.quit()
+          assert moved and copied and uploaded
           PY
