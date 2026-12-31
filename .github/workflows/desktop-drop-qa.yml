@@ -1,0 +1,40 @@
+name: Desktop drop QA
+on:
+  push:
+    branches: [qa/v0.24.10-desktop-drop]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 7
+    steps:
+      - name: Check interactive desktop on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $session = (Get-Process -Id $PID).SessionId
+          Write-Host "Session $session, screen" ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
+          Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Name,SessionId
+          if ($session -eq 0) { throw "Noninteractive service session" }
+          $dest = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/drop-target"
+          Start-Process explorer.exe -ArgumentList $dest.FullName
+          Start-Sleep 4
+          $wins = (New-Object -ComObject Shell.Application).Windows()
+          $wins | Select-Object LocationName
+          if (!($wins | Where-Object LocationName -eq 'drop-target')) { throw "Explorer target unavailable" }
+      - name: Check Finder and mouse access
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/drop-target"
+          open "$RUNNER_TEMP/drop-target"
+          sleep 3
+          swift -e 'import Cocoa
+          print("Finder",NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").count)
+          print("Screen",CGPreflightScreenCaptureAccess(),"Mouse",CGPreflightPostEventAccess(),"Accessibility",AXIsProcessTrusted())
+          guard CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else { exit(1) }'
