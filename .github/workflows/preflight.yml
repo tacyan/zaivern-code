@@ -36,7 +36,7 @@ jobs:
       - name: Prepare display and cross compiler
         run: |
           sh tools/ci-linux-deps.sh --lld
-          sudo apt-get -o Acquire::Retries=3 install -y xvfb xauth gcc-mingw-w64-x86-64
+          sudo apt-get -o Acquire::Retries=3 install -y xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri libegl1 gcc-mingw-w64-x86-64
           docker info
       - name: Require all six preflight checks
         shell: bash
