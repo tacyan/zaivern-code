@@ -1,8 +1,9 @@
 use super::*;
 
 impl eframe::App for ZaivernApp {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        FileTree::cancel_tree_drag(ctx, input);
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         self.tree.finish_desktop_drag(ctx, input);
     }
 
@@ -27,7 +28,7 @@ impl eframe::App for ZaivernApp {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             self.tree.update_desktop_pointer(ctx, frame);
             self.update_impl(ctx, frame);
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             if let Err(message) = self.tree.desktop_drag(ctx, frame) {
                 self.toast_warn(message);
             }

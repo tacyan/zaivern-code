@@ -1060,6 +1060,15 @@ impl FileTree {
         if self.roots.len() == 1 {
             let root = self.roots[0].clone();
             self.import_drop(ui, ui.clip_rect(), &root, actions);
+            // Empty space below the last visible row belongs to the single root.
+            if egui::DragAndDrop::has_payload_of_type::<PathBuf>(&ctx) {
+                let mut blank = ui.clip_rect();
+                blank.min.y = blank.min.y.max(ui.cursor().top());
+                if blank.is_positive() {
+                    let zone = ui.interact(blank, ui.id().with("root-drop"), egui::Sense::hover());
+                    self.drop_target(ui, &zone, &root, theme, actions);
+                }
+            }
         }
 
         // スクロール要求はこのフレームで消化(行が見つからなくても持ち越さない)
@@ -1487,22 +1496,22 @@ impl FileTree {
 
     /// ドロップされた `src` を `dest_dir` へ入れる計画を立てる。
     ///
-    /// `alt` (macOS の ⌥ / Windows・Linux の Alt) が押されていればコピー、
-    /// でなければ移動 — VS Code と同じ。`Modifiers::alt` は egui-winit が
-    /// 両 OS 分を正規化して入れてくれるので OS 分岐は要らない。
+    /// Option / Alt または Windows・Linux の Ctrl でコピーする。
     ///
     /// **掴んだ行が選択に入っていれば選択集合ごと運ぶ** (VS Code と同じ)。
     /// 集合はそのまま 1 ジョブになるので、同名衝突は「すべてに適用」で
     /// 1 回だけ聞ける。
-    fn drop_into(&mut self, src: &Path, dest_dir: PathBuf, alt: bool, actions: &mut TreeActions) {
-        let kind = if alt { Transfer::Copy } else { Transfer::Move };
+    fn drop_into(&mut self, src: &Path, dest_dir: PathBuf, copy: bool, actions: &mut TreeActions) {
+        let kind = if copy { Transfer::Copy } else { Transfer::Move };
         let mut items = Vec::new();
-        for s in self.selection_targets(src) {
+        for s in desktop_drag::top_level(self.selection_targets(src)) {
             match transfer_plan(&s, &dest_dir, kind, Numbering::Ask) {
                 Ok(None) => {}
                 Ok(Some(item)) => items.push(item),
-                // 1 件だめでも残りは運ぶ (最後の理由だけ知らせる)
-                Err(msg) => actions.notice = Some(msg),
+                Err(msg) => {
+                    actions.notice = Some(msg);
+                    return;
+                }
             }
         }
         if items.is_empty() {
@@ -1559,7 +1568,7 @@ impl FileTree {
     /// フォルダ行はその中、ファイル行は親フォルダが宛先 (VS Code と同じ)。
     ///
     /// ドロップできない先 (自分自身 / 自分の配下) は赤枠 + `NotAllowed` で示し、
-    /// Alt を押していれば `Copy` カーソルで「コピーになる」ことを見せる。
+    /// コピー操作では `Copy` カーソルで「コピーになる」ことを見せる。
     fn drop_target(
         &mut self,
         ui: &egui::Ui,
@@ -1570,30 +1579,38 @@ impl FileTree {
     ) {
         let row = egui::Rect::from_x_y_ranges(ui.clip_rect().x_range(), resp.rect.y_range());
         self.import_drop(ui, row, dest_dir, actions);
-        let Some(src) = resp.dnd_hover_payload::<PathBuf>() else {
+        if !ui.rect_contains_pointer(row) {
+            return;
+        }
+        let Some(src) = egui::DragAndDrop::payload::<PathBuf>(ui.ctx()) else {
             return;
         };
-        let alt = ui.input(|i| i.modifiers.alt);
-        let kind = if alt { Transfer::Copy } else { Transfer::Move };
-        let ok = matches!(
-            transfer_plan(&src, dest_dir, kind, Numbering::Ask),
-            Ok(Some(_))
-        );
+        let copy = ui.input(|i| desktop_drag::copy_requested(i.modifiers));
+        let kind = if copy { Transfer::Copy } else { Transfer::Move };
+        // Hover is purely lexical. Only inspect the filesystem on release.
+        let targets = self.selection_targets(&src);
+        let ok = !targets.iter().any(|p| dest_dir.starts_with(p))
+            && targets
+                .iter()
+                .any(|p| kind == Transfer::Copy || p.parent() != Some(dest_dir));
         let color = if ok { theme.accent } else { theme.err };
         ui.painter().rect_stroke(
-            resp.rect.expand(1.0),
+            row.shrink(1.0),
             egui::Rounding::same(4.0),
             egui::Stroke::new(1.5_f32, color),
         );
         ui.ctx().set_cursor_icon(if !ok {
             egui::CursorIcon::NotAllowed
-        } else if alt {
+        } else if copy {
             egui::CursorIcon::Copy
         } else {
             egui::CursorIcon::Move
         });
-        if let Some(src) = resp.dnd_release_payload::<PathBuf>() {
-            self.drop_into(&src, dest_dir.to_path_buf(), alt, actions);
+        if ui.input(|i| i.pointer.button_released(egui::PointerButton::Primary)) {
+            egui::DragAndDrop::clear_payload(ui.ctx());
+            if ok {
+                self.drop_into(&src, dest_dir.to_path_buf(), copy, actions);
+            }
         }
     }
 
@@ -1606,12 +1623,12 @@ impl FileTree {
         let Some(pos) = ctx.pointer_interact_pos() else {
             return;
         };
-        let alt = ctx.input(|i| i.modifiers.alt);
+        let copy = ctx.input(|i| desktop_drag::copy_requested(i.modifiers));
         let name = src
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let label = if alt {
+        let label = if copy {
             trf("📄 {name} をコピー", &[("name", name)])
         } else {
             trf("➡ {name} を移動", &[("name", name)])
@@ -1926,6 +1943,22 @@ impl FileTree {
                 let resp = resp.on_hover_text(tr("tree.external_drag_hint"));
                 resp.dnd_set_drag_payload(e.path.clone());
                 self.drop_target(ui, &resp, &e.path, theme, actions);
+                if ui.rect_contains_pointer(egui::Rect::from_x_y_ranges(
+                    ui.clip_rect().x_range(),
+                    resp.rect.y_range(),
+                )) && egui::DragAndDrop::has_payload_of_type::<PathBuf>(&ctx)
+                    && !is_open(&ctx, &e.path, false)
+                {
+                    if let Some(source) = egui::DragAndDrop::payload::<PathBuf>(&ctx) {
+                        if !self
+                            .selection_targets(&source)
+                            .iter()
+                            .any(|p| e.path.starts_with(p))
+                        {
+                            desktop_drag::spring_open(&ctx, &e.path);
+                        }
+                    }
+                }
                 if resp.clicked() {
                     // VS Code: フォルダのクリックは選択 + 開閉
                     // (⌘/Ctrl・Shift 付きは選択だけを広げ、開閉しない)

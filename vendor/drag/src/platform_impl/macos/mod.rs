@@ -15,8 +15,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::{CursorPosition, DragItem, DragMode, DragResult, Image, Options};
 use objc2_app_kit::{
     NSApp, NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent,
-    NSEventModifierFlags, NSEventType, NSImage, NSPasteboardItem, NSPasteboardItemDataProvider,
-    NSView,
+    NSEventType, NSImage, NSPasteboardItem, NSPasteboardItemDataProvider, NSView,
 };
 
 type OnDropCallback = Box<dyn Fn(DragResult, CursorPosition) + Send>;
@@ -214,20 +213,38 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
             }
 
             let current_event = NSApp(mtm).currentEvent();
-            let timestamp = current_event.map(|e| e.timestamp()).unwrap_or(0.0);
             let window_number = window.windowNumber();
-
-            let drag_event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-                NSEventType::LeftMouseDragged,
-                current_position,
-                NSEventModifierFlags::empty(),
-                timestamp,
-                window_number,
-                None,
-                0,
-                1,
-                1.0
-            ).expect("Failed to create NSEvent");
+            // A redraw can run after mouse-up or Escape. Never resurrect that drag.
+            if NSEvent::pressedMouseButtons() & 1 == 0
+                || current_event
+                    .as_ref()
+                    .is_some_and(|e| e.r#type() == NSEventType::KeyDown && e.keyCode() == 53)
+            {
+                on_drop_callback(
+                    DragResult::Cancel,
+                    CursorPosition {
+                        x: current_position.x as i32,
+                        y: CGDisplay::main().pixels_high() as i32 - current_position.y as i32,
+                    },
+                );
+                return Ok(());
+            }
+            // Preserve AppKit's event identity, timestamp and modifier state.
+            let drag_event = match current_event {
+                Some(event) if event.r#type() == NSEventType::LeftMouseDragged
+                    && event.windowNumber() == window_number => event,
+                other => NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                    NSEventType::LeftMouseDragged,
+                    current_position,
+                    NSEvent::modifierFlags_class(),
+                    other.map(|e| e.timestamp()).unwrap_or(0.0),
+                    window_number,
+                    None,
+                    0,
+                    1,
+                    1.0,
+                ).expect("Failed to create NSEvent"),
+            };
 
             let source = DragRsSource::new(on_drop_callback, &options, mtm);
 

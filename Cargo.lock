@@ -5582,9 +5582,11 @@ dependencies = [
  "toml 0.8.23",
  "two-face",
  "ureq",
+ "url",
  "vt100",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
  "zeroize",
  "zip",
 ]
