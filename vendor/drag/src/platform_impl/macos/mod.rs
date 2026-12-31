@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
 
-use core_graphics::display::CGDisplay;
+use core_graphics::{display::CGDisplay, event::KeyCode, event_source::CGEventSourceStateID};
+use objc2_foundation::{NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer};
+use std::cell::RefCell;
+
+extern "C" {
+    fn CGEventSourceKeyState(state: CGEventSourceStateID, key: u16) -> bool;
+}
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -68,6 +74,40 @@ define_class!(
 
     unsafe impl NSObjectProtocol for DragRsSource {}
 
+    impl DragRsSource {
+        // Spring-loading can activate Finder before mouse-up. Only in that
+        // case relay Escape to this application's own AppKit tracking loop.
+        #[unsafe(method(checkDragEscape:))]
+        fn check_escape(&self, timer: &NSTimer) {
+            let app = NSApp(self.mtm());
+            if NSEvent::pressedMouseButtons() & 1 == 0 {
+                timer.invalidate();
+                return;
+            }
+            if app.isActive() {
+                return;
+            }
+            // SAFETY: Quartz takes only the session selector and a virtual key.
+            if !unsafe { CGEventSourceKeyState(CGEventSourceStateID::CombinedSessionState, KeyCode::ESCAPE) } {
+                return;
+            }
+            timer.invalidate();
+            let esc = NSString::from_str("\u{1b}");
+            let timestamp = NSProcessInfo::processInfo().systemUptime();
+            let make = |kind| {
+                NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                    kind, NSPoint::new(0.0, 0.0), objc2_app_kit::NSEventModifierFlags::empty(),
+                    timestamp, self.ivars().window_number, None, &esc, &esc, false, KeyCode::ESCAPE,
+                )
+            };
+            if let (Some(down), Some(up)) = (make(NSEventType::KeyDown), make(NSEventType::KeyUp)) {
+                // Inserting at the front in reverse order keeps the pair together.
+                app.postEvent_atStart(&up, true);
+                app.postEvent_atStart(&down, true);
+            }
+        }
+    }
+
     unsafe impl NSDraggingSource for DragRsSource {
         #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
         unsafe fn dragging_session(
@@ -89,6 +129,9 @@ define_class!(
             ended_at_point: NSPoint,
             operation: objc2_app_kit::NSDragOperation,
         ) {
+            if let Some(timer) = self.ivars().escape_timer.take() {
+                timer.invalidate();
+            }
             let callback = &self.ivars().on_drop_callback;
 
             let mouse_location = CursorPosition {
@@ -111,12 +154,15 @@ struct DragRsSourceIvars {
     on_drop_callback: OnDropCallback,
     animate_on_cancel_or_failure: bool,
     drag_mode: DragMode,
+    window_number: isize,
+    escape_timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
 impl DragRsSource {
     pub fn new<F: Fn(DragResult, CursorPosition) + Send + 'static>(
         on_drop_callback: F,
         options: &Options,
+        window_number: isize,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let on_drop_callback: OnDropCallback = Box::new(on_drop_callback);
@@ -125,6 +171,8 @@ impl DragRsSource {
             on_drop_callback,
             animate_on_cancel_or_failure: !options.skip_animatation_on_cancel_or_failure,
             drag_mode: options.mode,
+            window_number,
+            escape_timer: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -216,9 +264,9 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
             let window_number = window.windowNumber();
             // A redraw can run after mouse-up or Escape. Never resurrect that drag.
             if NSEvent::pressedMouseButtons() & 1 == 0
-                || current_event
-                    .as_ref()
-                    .is_some_and(|e| e.r#type() == NSEventType::KeyDown && e.keyCode() == 53)
+                || current_event.as_ref().is_some_and(|e| {
+                    e.r#type() == NSEventType::KeyDown && e.keyCode() == KeyCode::ESCAPE
+                })
             {
                 on_drop_callback(
                     DragResult::Cancel,
@@ -246,7 +294,18 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
                 ).expect("Failed to create NSEvent"),
             };
 
-            let source = DragRsSource::new(on_drop_callback, &options, mtm);
+            let source = DragRsSource::new(on_drop_callback, &options, window_number, mtm);
+            // The timer target is retained until draggingSession:endedAtPoint:operation:.
+            // A display-frame interval catches short presses without an idle poll.
+            let timer = NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                1.0 / 60.0,
+                &source,
+                objc2::sel!(checkDragEscape:),
+                None,
+                true,
+            );
+            NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+            source.ivars().escape_timer.replace(Some(timer));
 
             let _ = content_view.beginDraggingSessionWithItems_event_source(
                 &dragging_items,
