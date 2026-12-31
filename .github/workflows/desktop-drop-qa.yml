@@ -13,28 +13,48 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 7
     steps:
-      - name: Check interactive desktop on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Exercise published desktop app
+        shell: bash
         run: |
-          Add-Type -AssemblyName System.Windows.Forms
-          $session = (Get-Process -Id $PID).SessionId
-          Write-Host "Session $session, screen" ([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)
-          Get-Process explorer -ErrorAction SilentlyContinue | Select-Object Name,SessionId
-          if ($session -eq 0) { throw "Noninteractive service session" }
-          $dest = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/drop-target"
-          Start-Process explorer.exe -ArgumentList $dest.FullName
-          Start-Sleep 4
-          $wins = (New-Object -ComObject Shell.Application).Windows()
-          $wins | Select-Object LocationName
-          if (!($wins | Where-Object LocationName -eq 'drop-target')) { throw "Explorer target unavailable" }
-      - name: Check Finder and mouse access
-        if: runner.os == 'macOS'
-        run: |
-          mkdir "$RUNNER_TEMP/drop-target"
-          open "$RUNNER_TEMP/drop-target"
-          sleep 3
-          swift -e 'import Cocoa
-          print("Finder",NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").count)
-          print("Screen",CGPreflightScreenCaptureAccess(),"Mouse",CGPreflightPostEventAccess(),"Accessibility",AXIsProcessTrusted())
-          guard CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess() else { exit(1) }'
+          set -eu
+          if [[ "$RUNNER_OS" == macOS ]]; then arch=macos-arm64.tar.gz; else arch=windows-x86_64.zip; fi
+          file=zai-v0.24.10-$arch
+          url=https://github.com/tacyan/zaivern-code/releases/download/v0.24.10
+          curl -fsSL "$url/$file" -o "$file"
+          curl -fsSL "$url/checksums.txt" | grep -F "  $file" | shasum -a 256 -c -
+          if [[ "$RUNNER_OS" == macOS ]]; then tar -xzf "$file"; else unzip -q "$file"; fi
+          python3 -m venv env
+          if [[ "$RUNNER_OS" == macOS ]]; then source env/bin/activate; else source env/Scripts/activate; fi
+          python -m pip install -q pillow pyautogui pytesseract
+          if [[ "$RUNNER_OS" == macOS ]]; then which tesseract || brew install tesseract; else choco install tesseract -y --no-progress; fi
+          python -u - <<'PY'
+          import sys,os,time,subprocess as sp
+          from pathlib import Path
+          import pyautogui as gui
+          from PIL import ImageGrab
+          mac=sys.platform=='darwin'
+          import pytesseract as ocr
+          if not mac: ocr.pytesseract.tesseract_cmd=r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+          def locate():
+              pic=ImageGrab.grab()
+              data=ocr.image_to_data(pic,config='--psm 11',output_type=ocr.Output.DICT)
+              for i,s in enumerate(data['text']):
+                  if any(v in s.lower() for v in ['drag','qa-src','drop-target','files','explorer','zaivern','workspace','tree','welcome','file','folder','skip','next']):
+                      print('UI',s[:22],data['left'][i],data['top'][i])
+          src=Path('qa-src').absolute()
+          dest=Path('drop-target').absolute()
+          src.mkdir()
+          dest.mkdir()
+          test=src/'DRAG-ME.txt'
+          test.write_bytes(b'zaivern QA 124')
+          os.environ['ZAIVERN_HOME']=str(Path('qa-home').absolute())
+          Path('qa-home').mkdir()
+          bin=next(Path.cwd().glob('zai-v*/zai' if mac else 'zai-v*/zai.exe'))
+          sp.Popen(['open' if mac else 'explorer.exe',str(dest)])
+          time.sleep(3)
+          proc=sp.Popen([str(bin),str(src)],stdout=open('log','w'),stderr=sp.STDOUT)
+          time.sleep(8)
+          print(gui.size(),proc.poll())
+          locate()
+          assert proc.poll() is None
+          PY
