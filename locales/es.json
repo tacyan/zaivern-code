@@ -1,4 +1,6 @@
 {
+  "tree.external_drag_hint": "Arrastra fuera de la ventana para mover. Pulsa Opción / Alt para copiar.",
+  "tree.external_drag_failed": "No se pudo iniciar el arrastre a otra aplicación",
   "shell.open_detached": "Abrir Shell en otra ventana",
   "shell.detached": "Abierto en otra ventana",
   "shell.return": "Volver a Cockpit",
@@ -2247,7 +2249,7 @@
   "frame_update.auto_yes_approval_sent": "⚡ (SÍ automático: 30 s en espera) ✔ Aprobación enviada automáticamente: {title}",
   "frame_update.awaiting_approval_check_panel": "🔔 {title} está esperando aprobación — revísalo en el panel",
   "frame_update.denial_sent": "✖ Rechazo enviado: {title}",
-  "frame_update.drop_target_hint": "Soltar en el terminal = inserta @ruta en el campo de entrada · en otro sitio = abrir en el editor (las carpetas se añaden)",
+  "frame_update.drop_target_hint": "Árbol: copiar · Terminal: insertar ruta · Editor: abrir",
   "frame_update.internal_error_continuing": "⚠ Se produjo un error interno. Se continúa (detalles: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_in_where": "⚠ Se repiten errores internos en {where}. Se detuvo el dibujado de la parte dañada (detalles: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_location_unknown": "⚠ Se repiten errores internos. No se pudo localizar el origen (detalles: ~/.zaivern/panic.log)",

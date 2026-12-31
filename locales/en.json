@@ -1,4 +1,6 @@
 {
+  "tree.external_drag_hint": "Drag outside the window to move. Hold Option / Alt to copy.",
+  "tree.external_drag_failed": "Could not start dragging to another app",
   "shell.open_detached": "Open Shell in a separate window",
   "shell.detached": "Open in a separate window",
   "shell.return": "Return to Cockpit",
@@ -2247,7 +2249,7 @@
   "frame_update.auto_yes_approval_sent": "⚡ (Auto-YES: pending for 30s) ✔ Approval sent automatically: {title}",
   "frame_update.awaiting_approval_check_panel": "🔔 {title} is waiting for approval — check the panel",
   "frame_update.denial_sent": "✖ Denial sent: {title}",
-  "frame_update.drop_target_hint": "Drop on the terminal = insert @path into the input box · elsewhere = open in the editor (folders are added)",
+  "frame_update.drop_target_hint": "Tree: copy · Terminal: insert path · Editor: open",
   "frame_update.internal_error_continuing": "⚠ An internal error occurred. Continuing (details: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_in_where": "⚠ Internal errors keep happening in {where}. Stopped drawing the broken part (details: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_location_unknown": "⚠ Internal errors keep happening. Could not pinpoint where (details: ~/.zaivern/panic.log)",

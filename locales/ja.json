@@ -1,4 +1,6 @@
 {
+  "tree.external_drag_hint": "ウィンドウ外へドラッグで移動、Option / Alt でコピー",
+  "tree.external_drag_failed": "外部へのドラッグを開始できませんでした",
   "shell.open_detached": "Shell を別ウィンドウで開く",
   "shell.detached": "別ウィンドウで操作中",
   "shell.return": "Cockpit に戻す",
@@ -2247,7 +2249,7 @@
   "frame_update.auto_yes_approval_sent": "⚡ (自動YES: 30秒保留経過) ✔ 承認を自動送信: {title}",
   "frame_update.awaiting_approval_check_panel": "🔔 {title} が承認待ちです — パネルで確認してください",
   "frame_update.denial_sent": "✖ 拒否を送信: {title}",
-  "frame_update.drop_target_hint": "ターミナルへドロップ = @パスを入力欄へ挿入 ・ それ以外 = エディタで開く (フォルダは追加)",
+  "frame_update.drop_target_hint": "ツリーにコピー ・ ターミナルにパスを挿入 ・ エディタで開く",
   "frame_update.internal_error_continuing": "⚠ 内部エラーが起きました。継続します (詳細: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_in_where": "⚠ {where} で内部エラーが繰り返し起きています。壊れた部分の描画を止めました (詳細: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_location_unknown": "⚠ 内部エラーが繰り返し起きています。原因の場所を特定できませんでした (詳細: ~/.zaivern/panic.log)",

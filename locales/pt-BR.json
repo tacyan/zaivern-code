@@ -1,4 +1,6 @@
 {
+  "tree.external_drag_hint": "Arraste para fora da janela para mover. Use Option / Alt para copiar.",
+  "tree.external_drag_failed": "Não foi possível iniciar o arraste para outro aplicativo",
   "shell.open_detached": "Abrir Shell em outra janela",
   "shell.detached": "Aberto em outra janela",
   "shell.return": "Voltar ao Cockpit",
@@ -2247,7 +2249,7 @@
   "frame_update.auto_yes_approval_sent": "⚡ (YES automático: 30s de espera) ✔ Aprovação enviada automaticamente: {title}",
   "frame_update.awaiting_approval_check_panel": "🔔 {title} está aguardando aprovação — confira no painel",
   "frame_update.denial_sent": "✖ Recusa enviada: {title}",
-  "frame_update.drop_target_hint": "Soltar no terminal = insere @caminho na caixa de entrada · em outro lugar = abre no editor (pastas são adicionadas)",
+  "frame_update.drop_target_hint": "Árvore: copiar · Terminal: inserir caminho · Editor: abrir",
   "frame_update.internal_error_continuing": "⚠ Ocorreu um erro interno. Continuando (detalhes: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_in_where": "⚠ Erros internos continuam ocorrendo em {where}. O desenho da parte quebrada foi interrompido (detalhes: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_location_unknown": "⚠ Erros internos continuam ocorrendo. Não foi possível localizar a origem (detalhes: ~/.zaivern/panic.log)",

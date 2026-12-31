@@ -1,4 +1,6 @@
 {
+  "tree.external_drag_hint": "창 밖으로 끌어 이동하거나 Option / Alt를 눌러 복사하세요.",
+  "tree.external_drag_failed": "다른 앱으로 드래그를 시작할 수 없습니다",
   "shell.open_detached": "별도 창에서 Shell 열기",
   "shell.detached": "별도 창에서 조작 중",
   "shell.return": "Cockpit으로 돌아가기",
@@ -2247,7 +2249,7 @@
   "frame_update.auto_yes_approval_sent": "⚡ (자동 YES: 30초 보류 경과) ✔ 승인을 자동 전송: {title}",
   "frame_update.awaiting_approval_check_panel": "🔔 {title}이(가) 승인 대기 중입니다 — 패널에서 확인하세요",
   "frame_update.denial_sent": "✖ 거부 전송: {title}",
-  "frame_update.drop_target_hint": "터미널에 드롭 = 입력란에 @경로 삽입 · 그 외 = 편집기에서 열기 (폴더는 추가됨)",
+  "frame_update.drop_target_hint": "트리로 복사 · 터미널에 경로 삽입 · 편집기에서 열기",
   "frame_update.internal_error_continuing": "⚠ 내부 오류가 발생했습니다. 계속 진행합니다 (자세히: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_in_where": "⚠ {where}에서 내부 오류가 반복되고 있습니다. 망가진 부분의 그리기를 중단했습니다 (자세히: ~/.zaivern/panic.log)",
   "frame_update.internal_errors_location_unknown": "⚠ 내부 오류가 반복되고 있습니다. 원인 위치를 특정하지 못했습니다 (자세히: ~/.zaivern/panic.log)",

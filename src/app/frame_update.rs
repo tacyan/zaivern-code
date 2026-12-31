@@ -1,6 +1,11 @@
 use super::*;
 
 impl eframe::App for ZaivernApp {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.tree.finish_desktop_drag(ctx, input);
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // フレーム内の panic をアプリごと道連れにしない。winit/eframe は
         // update 中の panic を捕まえるとイベントループごと終了するため、
@@ -566,6 +571,8 @@ impl ZaivernApp {
         self.lsp_rename_window(ctx);
         // 大きな領域は「いま描いている場所」の印を付けて描く。フレームが
         // panic したときに犯人を特定して、そこだけ隔離できるようにするため。
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        self.tree.update_desktop_pointer(ctx, _frame);
         self.guarded_view(Subview::Panel("sidebar"), ctx, |me| me.sidebar(ctx));
         self.guarded_view(Subview::Panel("terminal"), ctx, |me| me.terminal_panel(ctx));
 
@@ -631,6 +638,11 @@ impl ZaivernApp {
             self.open_path_at(&path, line, col);
         }
 
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if let Err(message) = self.tree.desktop_drag(ctx, _frame) {
+            self.toast_warn(message);
+        }
+
         // ── OS からのファイルドロップ ──
         // ターミナル (terminal::draw) が受けた分は印が立つので、残りをエディタ側で
         // 処理する: ファイル → タブで開く / フォルダ → ワークスペースに追加。
@@ -663,10 +675,8 @@ impl ZaivernApp {
                         .inner_margin(egui::Margin::symmetric(14.0, 8.0))
                         .show(ui, |ui| {
                             ui.label(
-                                RichText::new(tr(
-                                    "ターミナルへドロップ = @パスを入力欄へ挿入 ・ それ以外 = エディタで開く (フォルダは追加)",
-                                ))
-                                .color(self.theme.text),
+                                RichText::new(tr("frame_update.drop_target_hint"))
+                                    .color(self.theme.text),
                             );
                         });
                 });
