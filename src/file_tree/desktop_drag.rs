@@ -140,7 +140,7 @@ impl FileTree {
             mode: if copy {
                 drag::DragMode::Copy
             } else {
-                drag::DragMode::Move
+                drag::DragMode::CopyOrMove
             },
             ..Default::default()
         };
