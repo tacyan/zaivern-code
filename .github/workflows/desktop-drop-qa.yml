@@ -82,11 +82,13 @@ jobs:
           time.sleep(1)
           pos=locate()
           assert pos
-          def drag(pos,x,y,cancel=False):
+          def drag(pos,x,y,cancel=False,option=False):
               if mac:
                   import Quartz as q
                   def send(kind,p):
-                      q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateMouseEvent(None,kind,p,0))
+                      ev=q.CGEventCreateMouseEvent(None,kind,p,0)
+                      if option: q.CGEventSetFlags(ev,q.kCGEventFlagMaskAlternate)
+                      q.CGEventPost(q.kCGHIDEventTap,ev)
                   send(q.kCGEventMouseMoved,pos)
                   time.sleep(.3)
                   send(q.kCGEventLeftMouseDown,pos)
@@ -128,18 +130,20 @@ jobs:
           if out.exists() and out.read_bytes()==data: out.unlink()
           time.sleep(2)
           pos=locate() or pos
-          if mac: 
+          if mac:
+              apple('tell application "System Events" to set frontmost of first process whose unix id is '+str(proc.pid)+' to true')
+              time.sleep(.6)
               import Quartz as q
               q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,58,True))
               time.sleep(.4)
           else: gui.keyDown('ctrl')
-          try: drag(pos,941,507)
+          try: drag(pos,941,507,option=True)
           finally:
               if mac: q.CGEventPost(q.kCGHIDEventTap,q.CGEventCreateKeyboardEvent(None,58,False))
               else: gui.keyUp('ctrl')
           time.sleep(2)
           copied=out.exists() and out.read_bytes()==data and test.exists() and test.read_bytes()==data
-          print("Copied",copied)
+          print("Copied",copied,"source",test.exists(),"destination",out.exists(),"count",len(list(dest.iterdir())))
           if not test.exists(): test.write_bytes(data)
           time.sleep(2)
           from selenium import webdriver
