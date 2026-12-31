@@ -33,7 +33,25 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then python3 -m venv env; else python -m venv env; fi
           if [[ "$RUNNER_OS" == macOS ]]; then source env/bin/activate; else source env/Scripts/activate; fi
           python -m pip install -q selenium pillow pyautogui pytesseract; if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install -q pywin32; fi
-          if [[ "$RUNNER_OS" == macOS ]]; then export HOMEBREW_NO_AUTO_UPDATE=1; which tesseract || brew install tesseract; else choco install tesseract -y --no-progress; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            cat > "$RUNNER_TEMP/locate.swift" <<'SWIFT'
+          import Foundation
+          import Vision
+          let request = VNRecognizeTextRequest()
+          request.usesLanguageCorrection = false
+          let handler = VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1]), options: [:])
+          try handler.perform([request])
+          for item in request.results ?? [] {
+              guard let text = item.topCandidates(1).first?.string.lowercased(),
+                    text.contains("drag") && text.contains("me") else { continue }
+              let rect = item.boundingBox
+              print(Double(rect.minX), Double(1 - rect.midY))
+          }
+          SWIFT
+            swiftc "$RUNNER_TEMP/locate.swift" -o "$RUNNER_TEMP/locate"
+          else
+            choco install tesseract -y --no-progress
+          fi
           python -u - <<'PY'
           import sys,os,time,subprocess as sp
           from pathlib import Path
@@ -44,6 +62,17 @@ jobs:
           if not mac: ocr.pytesseract.tesseract_cmd=r'C:\Program Files\Tesseract-OCR\tesseract.exe'
           def locate(limit=300):
               pic=ImageGrab.grab()
+              if mac:
+                  tmp=Path(os.environ["RUNNER_TEMP"])
+                  snap=tmp/"drag-screen.png"
+                  pic.save(snap)
+                  result=sp.check_output([str(tmp/"locate"),str(snap)],timeout=30,text=True)
+                  for line in result.splitlines():
+                      x,y=map(float,line.split())
+                      pt=(round(x*gui.size().width)+16,round(y*gui.size().height))
+                      print("UI DRAG-ME",pt)
+                      if pt[0]<limit: return pt
+                  return None
               data=ocr.image_to_data(pic,config='--psm 11',output_type=ocr.Output.DICT)
               for i,s in enumerate(data['text']):
                   if any(v in s.lower() for v in ['drag','qa-src','drop-target','files','explorer','zaivern','workspace','tree','welcome','file','folder','skip','next']):
@@ -204,6 +233,8 @@ jobs:
                   else:
                       drag(ref,941,507)
                       time.sleep(2)
-                      print("Finder control moved",out.exists() and not test.exists())
+                      reference=out.exists() and out.read_bytes()==data and not test.exists()
+                      print("Finder control moved",reference)
+                      assert reference
           assert moved and copied and uploaded and cancelled
           PY
