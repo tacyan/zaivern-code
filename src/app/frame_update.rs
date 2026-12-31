@@ -24,7 +24,13 @@ impl eframe::App for ZaivernApp {
                                         // (無効時はここも [`perf::frame_end`] も即 return する)。
         let perf_frame = crate::perf::frame_start();
         let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            self.tree.update_desktop_pointer(ctx, frame);
             self.update_impl(ctx, frame);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            if let Err(message) = self.tree.desktop_drag(ctx, frame) {
+                self.toast_warn(message);
+            }
         }));
         crate::perf::frame_end(perf_frame);
         let now_ms = self.frame_guard.now_ms();
@@ -571,8 +577,6 @@ impl ZaivernApp {
         self.lsp_rename_window(ctx);
         // 大きな領域は「いま描いている場所」の印を付けて描く。フレームが
         // panic したときに犯人を特定して、そこだけ隔離できるようにするため。
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        self.tree.update_desktop_pointer(ctx, _frame);
         self.guarded_view(Subview::Panel("sidebar"), ctx, |me| me.sidebar(ctx));
         self.guarded_view(Subview::Panel("terminal"), ctx, |me| me.terminal_panel(ctx));
 
@@ -636,11 +640,6 @@ impl ZaivernApp {
         // 一時データ経由で受け取る (ドロップの印と同じ約束)。
         if let Some((path, line, col)) = terminal::take_open_request(ctx) {
             self.open_path_at(&path, line, col);
-        }
-
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let Err(message) = self.tree.desktop_drag(ctx, _frame) {
-            self.toast_warn(message);
         }
 
         // ── OS からのファイルドロップ ──
